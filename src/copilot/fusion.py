@@ -57,3 +57,50 @@ def assess_case(p_raw, view, intake: Intake) -> dict:
             "reasons": reasons, "limitations": limitations,
             # Grad-CAM audit (notebook 04): heatmaps were informative only for cases the model flags Urgent.
             "heatmap_allowed": img["level"] == 2}
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# v2: fusion for the agent. Imaging and clinical evidence stay SEPARATE; the agent's disposition is the decision.
+# ----------------------------------------------------------------------------------------------------------------------
+AGENT_LEVEL = {"ROUTINE_REVIEW_QUEUE": "Routine", "FLAGGED_FOR_REVIEW": "Review soon", "PRIORITIZED_FOR_REVIEW": "Urgent"}
+
+
+def agent_case_facts(state: dict, disposition: str | None) -> dict:
+    """Build the auditable 'case facts' object from the agent's final internal state.
+
+    Unlike assess_case(), no imaging probability threshold sets a level here. The level is the agent's workflow
+    disposition (Routine queue / flagged for review / prioritised), mapped to the existing three labels so that the
+    RAG card selection, the explainer and the verifier can be reused unchanged.
+    """
+    img, clin = state["imaging"], state["clinical"]
+    label = AGENT_LEVEL.get(disposition or "", "Review soon")     # no disposition -> never 'Routine'
+    level = LEVELS.index(label)
+    reasons = list(state["clinical_urgent_reasons"]) + list(state["review_reasons"])
+    reasons.append(f"Imaging evidence ({img['source_label']}): predominant pattern {img['predicted_class']}; "
+                   f"estimated chance of pneumonia-like opacity {img['p_opacity']:.0%}; {img['rule_out']['basis']}. "
+                   "Imaging was used as evidence only, not to set urgency.")
+    if label == "Routine":
+        reasons.append("All required information was available, image quality adequate, imaging supported rule-out "
+                       "and no clinical rule indicated risk.")
+    limitations = list(STANDARD_LIMITATIONS) + list(state["reliability_flags"])
+    if img["source"] == "synthetic":
+        limitations.append("Imaging values in this case are SIMULATED scenario values, not real DenseNet121 output.")
+    if clin["unknown_key_items"]:
+        limitations.append("Not provided (treated as unknown, never as normal): " + ", ".join(clin["unknown_key_items"]) + ".")
+    if label == "Urgent":
+        escalated_by = "clinical"
+    elif label == "Review soon" and state["review_reasons"] and all(r.startswith("Imaging") for r in state["review_reasons"]):
+        escalated_by = "imaging"
+    else:
+        escalated_by = "agent_policy"
+    imaging = {"label": img["predicted_class"], "view": img["view"], "view_known": img["view_known"],
+               "p_normal": img["p_normal"], "p_not_normal": img["p_not_normal"], "p_opacity": img["p_opacity"],
+               "t_routine": img["rule_out"]["operating_point"], "rule_out_supported": img["rule_out"]["supported"],
+               "source": img["source"], "quality": img["quality"]["status"]}
+    return {"final": {"level": level, "label": label, "floored_for_incomplete_intake": False},
+            "escalated_by": escalated_by, "imaging": imaging, "clinical": clin, "reasons": reasons,
+            "limitations": limitations, "conflicts": list(state["conflicts"]),
+            # Grad-CAM audit (notebook 04): heatmaps were informative only for cases the model rates as opacity.
+            "heatmap_allowed": img["predicted_class"] == "Lung Opacity",
+            "intake": {"age": state["patient"]["age"], **state["clinical_inputs"]},
+            "mode": "agent"}

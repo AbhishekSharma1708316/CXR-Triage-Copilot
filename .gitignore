@@ -24,3 +24,9 @@ Thumbs.db
 
 # NumPy arrays
 *.npy
+# Model weights (download from the Kaggle training notebook output into models/)
+models/*.pt
+models/*.pth
+
+# Raw LLM outputs from the evaluation harness (may be large; summary.json is kept)
+results/llm_eval/raw_outputs.jsonl

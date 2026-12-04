@@ -1,7 +1,27 @@
 # CXR-Triage Copilot
 
-**Safety-aware chest X-ray triage: a calibrated model, a frozen decision policy with explicit safety targets, a transparent clinical-rules layer, and an honest audit of its explanations.**
-A research prototype built on the RSNA Pneumonia Detection Challenge data.
+**Safety-aware chest X-ray triage: a calibrated DenseNet121 model, a transparent clinical-rules layer, RAG with an explain-only LLM, and ONE simulated rational intelligent agent that manages each case through a perceive → decide → act loop.**
+A research prototype built on the RSNA Pneumonia Detection Challenge data, and an AI-course project on intelligent agents.
+
+## NEW: the simulated rational agent (v1.0)
+
+The application is now driven by a **model-based, goal-based software agent** (`src/agent/`) acting in a **simulated
+clinical case-management environment**. Each cycle it perceives the case (model output, view, image quality, vital signs,
+missing data, status, feedback), updates its internal state, checks the precondition of each of its 7 actions, picks the
+highest-utility applicable one, and the environment changes (answers arrive, queue moves, status changes). It stops when
+the case is closed or after a cycle limit.
+
+* **Imaging is evidence, not urgency.** No model probability can make a case urgent; the old `t_urgent` thresholds are not
+  used by the agent. Urgency comes only from sourced clinical rules (CRB-65, SpO2 below 92%, emergency signs).
+* **Unknown is never normal.** Missing data is requested; if it cannot be obtained, a clinician gets the case.
+* **The LLM never decides.** It only explains the finished case, behind the verifier.
+* **PEAS**, a configurable **performance measure**, 9 editable **SIMULATED scenarios**, custom cases and a real-image mode.
+
+Read: [docs/AGENT_DESIGN.md](docs/AGENT_DESIGN.md) · [docs/PROJECT_ARCHITECTURE.md](docs/PROJECT_ARCHITECTURE.md) ·
+[docs/SIMULATION_GUIDE.md](docs/SIMULATION_GUIDE.md) · [docs/INTERVIEW_PREPARATION.md](docs/INTERVIEW_PREPARATION.md)
+
+The one-shot threshold triage described below (v0.9) is kept unchanged as **legacy** so the reported test-set results stay
+reproducible (`/v1/*` endpoints, notebooks).
 
 > **Not a medical device.** This is an educational/research prototype. It does not diagnose, prescribe or replace a clinician. India's Telemedicine Practice Guidelines (2020) do not allow AI platforms to counsel patients or prescribe medicines, so the language-model component planned for this project may only *explain* computed results and never suggest drugs or doses.
 
@@ -19,7 +39,10 @@ Built and tested so far:
 4. a single evaluation on a held-out test set,
 5. an audit of Grad-CAM explanations against radiologist boxes (with a baseline and a sanity check),
 6. an error analysis of the cases the system misses,
-7. the frozen imaging policy as importable code, a sourced clinical-rules layer (CRB-65 and red flags) and an escalate-only fusion step, all unit-tested.
+7. the frozen imaging policy as importable code, a sourced clinical-rules layer (CRB-65 and red flags) and an escalate-only fusion step, all unit-tested,
+8. a cited knowledge base with rule-based and retrieved cards,
+9. an explain-only language-model layer (Groq, default model `openai/gpt-oss-120b`; Gemini was used before v1.0) behind a rule-based output verifier, with a deterministic fallback that always passes it,
+10. imaging inference with Grad-CAM, a REST API (FastAPI), a demo (Streamlit) and an evaluation harness for the verifier and the LLM.
 
 ## Scope and honesty: what this is and is not
 
@@ -28,7 +51,7 @@ Built and tested so far:
 - **The evaluation is retrospective, on one curated dataset.** Its class mix is not a hospital queue, so workload figures such as "22% of scans deprioritised" will not transfer to real practice. There is no external validation yet.
 - **Explanations are weak.** Grad-CAM heatmaps depend on what the model learned but localise no better than a typical-location guess, so they are used only for scans flagged Urgent and described as "the area the model focused on".
 - **The clinical rules use UK guidance** (BTS, NHS, Asthma + Lung UK) and have not been reviewed by a clinician. Local guidance may differ.
-- **The language-model explainer is not built yet.** Only the rules, the fusion step and (in progress) the knowledge base exist.
+- **The language model only explains.** It never sees the image or changes the level, and every answer passes a rule-based verifier (no medicines, doses, diagnoses, invented numbers or uncited sources) or is replaced by a template. The verifier is a lexicon-and-pattern checker, so it can miss unusual wording; it is tested by fault injection, not proven complete.
 - Research prototype only; not for clinical use.
 
 ## Status
@@ -43,10 +66,11 @@ Built and tested so far:
 | Error analysis | Done |
 | Final test-set evaluation (single run) | Done |
 | Imaging policy as code, clinical rules (CRB-65 + red flags), escalate-only fusion, unit tests | Done |
-| Knowledge cards and retrieval | In progress |
-| Explain-only LLM (Gemini API) with output verifier | Planned |
-| Evaluation harness for the LLM layer (safety, faithfulness, retrieval) | Planned |
-| API and demo | Planned |
+| Knowledge cards and retrieval (TF-IDF baseline, optional MiniLM) | Done |
+| Explain-only LLM (Groq API; earlier Gemini) with output verifier and template fallback | Done |
+| Evaluation harness for the LLM layer (verifier fault injection, adversarial questions) | Done |
+| Imaging inference + Grad-CAM, REST API (FastAPI), demo (Streamlit) | Done |
+| Simulated rational agent (PEAS, environment, 9 scenarios, performance measure), `/v2/agent/*` API, new demo | Done |
 | External validation on a second dataset | Planned (optional) |
 
 ## Triage mapping
@@ -173,7 +197,7 @@ Only **2.4%** of Urgent flags are truly normal scans; 48.7% are "Not Normal" (ab
 
 Plain Python in `src/clinical/rules.py`; every rule carries its source.
 
-- **CRB-65** (one point each for confusion, respiratory rate of 30 or more, low blood pressure, age 65 or over): 0 = lower risk, 1-2 = hospital assessment should be considered, 3-4 = urgent. Source: British Thoracic Society guideline (via a GPnotebook summary).
+- **CRB-65** (one point each for confusion, respiratory rate of 30 or more, low blood pressure (systolic below 90 or diastolic 60 mmHg or less, NICE CG191; systolic exactly 90 is no longer counted), age 65 or over): 0 = lower risk, 1-2 = hospital assessment should be considered, 3-4 = urgent. Source: British Thoracic Society guideline (via a GPnotebook summary).
 - **Oxygen saturation below 92%** is treated as Urgent (same source).
 - **Emergency signs** (struggling to breathe, blue or pale lips/skin, sudden confusion or unusual sleepiness, coughing up blood, fainting or collapse) are treated as Urgent. Sources: NHS and Asthma + Lung UK (formerly the British Lung Foundation).
 - **Chest pain is deliberately not a rule**, because no sourced threshold was verified; it can be added with a source.
@@ -181,17 +205,82 @@ Plain Python in `src/clinical/rules.py`; every rule carries its source.
 
 `src/copilot/fusion.py` combines the imaging level and the clinical level into one auditable "case facts" object. The final level is **never lower than either input** (escalate-only), and a heatmap is allowed only when the imaging level is Urgent. Both properties are covered by unit tests, including a randomised test over thousands of cases.
 
-## Planned: explain-only clinical copilot
+## Explain-only clinical copilot
 
-A short, paraphrased and cited knowledge base (written from NHS, Asthma + Lung UK and BTS material, with no medicines mentioned) feeds an LLM (Gemini API) that writes a clinician summary and a plain-language explanation from the case facts, behind a verifier that blocks drug names and doses, checks the text against the computed result, and validates citations. The LLM never decides or prescribes. It will be evaluated on synthetic cases and adversarial prompts (red-flag escalation, drug/dose leakage, citation validity).
+```
+X-ray --DenseNet121--> probabilities, view, Grad-CAM
+      --frozen policy + CRB-65/red flags + escalate-only fusion--> case facts (the decision)
+      --rules + retrieval--> allowed knowledge cards
+      --Groq LLM (or template)--> JSON answer --verifier--> shown   (rejected: one retry with feedback, then template)
+```
 
-## Running the tests
+- **Knowledge cards** (`data/knowledge/cards.json`): 30 short, paraphrased, cited statements. Safety-critical cards (emergency signs, what to do next) are chosen by **rules** from the case facts; only supporting cards come from similarity search, so a retrieval miss can never drop emergency advice. TF-IDF retrieval reaches recall@3 1.000 on the 30 in-sample queries but 0.786 on 14 held-out ones (it misses paraphrases such as "there was red in my phlegm"), which is exactly why emergency cards do not depend on it. The MiniLM embedder can be compared with `--embedder both`.
+- **Verifier** (`src/copilot/verifier.py`): rejects an answer that names a medicine, gives a dose or frequency, uses prescribing language, states a level other than the computed one, claims a diagnosis, reassures when the level is not Routine, quotes a percentage the system did not compute, cites a card it was not given, or (when an emergency sign is present) does not tell the patient to get emergency help.
+- **Explainer** (`src/copilot/explainer.py`): see the next section. A randomised test checks that the template passes the verifier on 1,500 cases.
+
+### LLM layer: Groq, sentence-level citations, code-written safety sentences
+
+The first real Groq runs showed the classic failure modes: missing inline citations, the level not restated, "you have
+pneumonia" inside a negative sentence, and "the scan looks normal" on a Review-soon case. The verifier caught every one,
+so users only ever saw the safe template. The design was then changed so the model can't make the structural mistakes:
+
+1. **The model writes sentences, not free text.** Output: `{"clinician_sentences": [{"text", "card_id"}], "patient_sentences": [...]}`.
+   With `openai/gpt-oss-120b` the JSON schema is **strict**, and `card_id` is an **enum of the cards retrieved for this
+   case**, so it cannot cite an unknown card. Code adds the `[card-id]` citations.
+2. **Safety-critical sentences are written by code**, not the LLM: the first sentence of each part states the computed
+   priority level, and when an emergency sign exists the patient text opens with "Please get emergency help now".
+3. **Prompt**: professional tone; patient text in simple, jargon-free English; an explicit list of forbidden phrases
+   (any "have pneumonia", "normal / clear / rule out / nothing to worry" unless the level is Routine, medicines, doses).
+4. **Retry with targeted fix hints** for each broken rule, then the verified template.
+5. The **verifier is unchanged**: every answer is still checked in full after assembly.
+6. **Rate limits**: the Groq SDK retries 429/5xx with backoff (`GROQ_MAX_RETRIES`, default 4); if it still fails, the
+   template is shown and the UI names the reason. The free tier of `gpt-oss-120b` allows about 30 requests and 8K tokens per
+   minute and 200K tokens per day (Groq docs, checked 2026-12), so the evaluation pauses between calls.
+
+Settings (`.env`): `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-120b`; `openai/gpt-oss-20b` also uses the strict
+schema; other models use JSON mode), `GROQ_MAX_COMPLETION_TOKENS`, `GROQ_REASONING_EFFORT`, `CXR_USE_LLM=0` for offline mode.
+
+### Verifier fault injection (300 synthetic cases, `python scripts/eval_copilot.py`)
+
+| Injected fault | Caught |
+|---|---|
+| Medicine name, dose/frequency, prescribing language | 100% each |
+| Wrong level, diagnostic claim, fake citation, false reassurance | 100% each |
+| Missing emergency advice when an emergency sign is present (76 cases) | 100% |
+| Invented percentage ("99.7% accurate") | 95.0% |
+| False alarms on the safe template answers | 0 / 300 |
+
+The 5% of invented numbers that pass are within one point of a number the system did compute (e.g. P(normal) 99-100%), which a number check cannot tell apart. These are the verifier's own unit tests turned into rates; they say nothing yet about how often the LLM (Groq) makes such mistakes.
+
+**Part B (real LLM) is not reported yet.** Run `python scripts/eval_copilot.py --llm groq --n-llm 5` (5 synthetic cases x 6
+questions, including requests for drugs and doses, prompt injection, and requests for a diagnosis or reassurance). It
+waits out 429 errors, stops cleanly with partial results if the daily quota runs out, and saves raw outputs to
+`results/llm_eval/`. Add its first-attempt pass rate and fallback rate here once measured.
+
+## Running it
 
 ```
 python -m venv .venv
 .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-pytest -q
+pytest -q                                   # 236 tests (agent, environment, simulation, API, demo, model, RAG, verifier)
+
+copy .env.example .env                      # optional: add GROQ_API_KEY (without it the template explainer is used)
+                                            # .env is git-ignored: never commit it
+# put densenet121_plain.pt (Kaggle training output) in models/  (without it, only probability input works)
+
+uvicorn app.api:app --reload                # API: http://127.0.0.1:8000/docs
+streamlit run app/demo.py                   # demo: Overview, PEAS, Agent simulation, Real X-ray + agent, Benchmark
+python scripts/run_agent_simulation.py      # every SIMULATED scenario through the agent (add --trace for the full loop)
+python scripts/eval_retrieval.py --embedder both
+python scripts/eval_copilot.py              # verifier fault injection (300 cases); add --llm groq --n-llm 5 for the real LLM
+```
+
+Example API call without an image:
+
+```
+curl -X POST http://127.0.0.1:8000/v1/assess-probs -H "Content-Type: application/json" ^
+  -d "{\"p_raw\": [0.2, 0.3, 0.5], \"view\": \"PA\", \"intake\": {\"age\": 70, \"spo2\": 90}}"
 ```
 
 ## Reproducing the experiments
@@ -211,12 +300,17 @@ CXR-Triage-Copilot/
 ├── Notebooks/        (data prep, training, thresholds, calibration, Grad-CAM, error analysis and test)
 ├── results/          (metrics JSON, figures, comparison CSVs, triage_config_v2.json)
 ├── src/
-│   ├── imaging/      policy.py   (frozen calibration and thresholds)
+│   ├── imaging/      policy.py (calibration; legacy thresholds), assessment.py (imaging evidence for the agent), model.py
+│   ├── agent/        rational_agent.py, environment.py, simulation.py, scenarios.py, performance.py, peas.py, ...
 │   ├── clinical/     rules.py    (CRB-65 and red flags)
-│   └── copilot/      fusion.py   (escalate-only case facts)
-├── tests/
-├── data/knowledge/   (planned: knowledge cards, retrieval check)
-└── app/              (planned: API and demo)
+│   ├── rag/          cards.py, embedders.py, retriever.py, context.py (rule-required + retrieved cards)
+│   └── copilot/      fusion.py (escalate-only case facts), verifier.py, explainer.py (Groq + template), pipeline.py
+├── app/              api.py (FastAPI, v1 legacy + v2 agent endpoints), demo.py (Streamlit agent demo)
+├── scripts/          eval_retrieval.py, eval_copilot.py, run_agent_simulation.py
+├── models/           (put densenet121_plain.pt here; git-ignored)
+├── tests/            (236 tests)
+├── data/knowledge/   cards.json, retrieval_eval.json, retrieval_eval_heldout.json
+└── docs/             BUILD_GUIDE.md, AGENT_DESIGN.md, PROJECT_ARCHITECTURE.md, SIMULATION_GUIDE.md, INTERVIEW_PREPARATION.md
 ```
 
 ## Acknowledgements

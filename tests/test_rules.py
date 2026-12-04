@@ -18,7 +18,7 @@ def test_reassuring_intake_is_routine_and_complete():
 
 @pytest.mark.parametrize("kw,expected", [
     (dict(resp_rate=29), 0), (dict(resp_rate=30), 1),
-    (dict(systolic_bp=91), 0), (dict(systolic_bp=90), 1),
+    (dict(systolic_bp=90), 0), (dict(systolic_bp=89), 1),   # NICE: systolic BELOW 90
     (dict(diastolic_bp=61), 0), (dict(diastolic_bp=60), 1),
     (dict(age=64), 0), (dict(age=65), 1),
     (dict(confusion=True), 1),

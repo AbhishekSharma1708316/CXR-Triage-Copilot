@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 SRC_BTS = "British Thoracic Society guideline for community-acquired pneumonia in adults (CRB65 and pulse oximetry recommendations)"
+SRC_NICE = "NICE CG191 / QS110: pneumonia in adults (CRB65 definition and score bands)"
 SRC_NHS = "NHS pneumonia guidance: when to call 999"
 SRC_ALUK = "Asthma + Lung UK (formerly the British Lung Foundation): pneumonia, when to call 999"
 
@@ -59,9 +60,12 @@ class Intake:
 def crb65(i: Intake) -> dict:
     """CRB-65: one point each for confusion, respiratory rate >= 30, low blood pressure, age >= 65 (BTS guideline).
 
+    Low blood pressure = systolic BELOW 90 mmHg or diastolic 60 mmHg or less (NICE CG191 / QS110 wording, checked
+    2026-12). Earlier versions counted systolic == 90 as low; that boundary was corrected.
+
     Items the user did not provide are 'unknown': they add no points, are listed, and widen max_possible.
     """
-    bp_positive = (i.systolic_bp is not None and i.systolic_bp <= 90) or (i.diastolic_bp is not None and i.diastolic_bp <= 60)
+    bp_positive = (i.systolic_bp is not None and i.systolic_bp < 90) or (i.diastolic_bp is not None and i.diastolic_bp <= 60)
     bp_known = bp_positive or (i.systolic_bp is not None and i.diastolic_bp is not None)
     items = {
         "confusion": i.confusion,

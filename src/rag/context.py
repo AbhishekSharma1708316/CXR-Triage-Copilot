@@ -66,3 +66,16 @@ def select_cards(case: dict, retriever: Retriever, k_supporting: int = 2, min_sc
     return [{"id": cid, "title": retriever.get(cid).title, "text": retriever.get(cid).text,
              "source_name": retriever.get(cid).source_name, "source_url": retriever.get(cid).source_url, "why": why}
             for cid, why in chosen.items()]
+
+
+def add_question_cards(cards: list[dict], question: str | None, retriever: Retriever, k: int = 2,
+                       min_score: float = 0.05) -> list[dict]:
+    """If the patient asked a question, add up to k cards retrieved for it (the required cards stay first)."""
+    if not question or not question.strip():
+        return cards
+    have = {c["id"] for c in cards}
+    extra = []
+    for card, score in retriever.search(question, k=k, min_score=min_score, exclude=have):
+        extra.append({"id": card.id, "title": card.title, "text": card.text, "source_name": card.source_name,
+                      "source_url": card.source_url, "why": f"retrieved for the question (similarity {score:.2f})"})
+    return cards + extra
