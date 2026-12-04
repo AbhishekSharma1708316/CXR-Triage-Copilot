@@ -17,8 +17,7 @@ the case is closed or after a cycle limit.
 * **The LLM never decides.** It only explains the finished case, behind the verifier.
 * **PEAS**, a configurable **performance measure**, 9 editable **SIMULATED scenarios**, custom cases and a real-image mode.
 
-Read: [docs/AGENT_DESIGN.md](docs/AGENT_DESIGN.md) · [docs/PROJECT_ARCHITECTURE.md](docs/PROJECT_ARCHITECTURE.md) ·
-[docs/SIMULATION_GUIDE.md](docs/SIMULATION_GUIDE.md) · [docs/INTERVIEW_PREPARATION.md](docs/INTERVIEW_PREPARATION.md)
+
 
 The one-shot threshold triage described below (v0.9) is kept unchanged as **legacy** so the reported test-set results stay
 reproducible (`/v1/*` endpoints, notebooks).
