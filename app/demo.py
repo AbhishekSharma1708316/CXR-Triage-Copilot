@@ -22,7 +22,6 @@ from pathlib import Path
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # so `src` imports work with `streamlit run`
-
 from app.api import DISCLAIMER, build_copilot                    # noqa: E402
 from src.agent.actions import ACTION_DESCRIPTIONS, ActionType    # noqa: E402
 from src.agent.case import CLINICAL_FIELDS, UNAVAILABLE, SimulatedCase   # noqa: E402
